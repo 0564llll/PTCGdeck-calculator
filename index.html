@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>牌組抽牌機率計算機 | TCG 超幾何分布分析</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts: Inter 與 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* 隱藏數字輸入框預設上下箭頭，改用自訂按鈕提升手機端觸控體驗 */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+    /* 平滑進度條動畫 */
+    .bar-transition {
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- 頂部導覽列 -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <!-- 撲克/卡牌圖示 SVG -->
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="4" y="3" width="12" height="16" rx="2" />
+            <path d="M8 7h4M8 11h4M16 7h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">牌組抽牌機率計算機</h1>
+          <p class="text-xs text-slate-400">超幾何分布（Hypergeometric Distribution）即時精算工具</p>
+        </div>
+      </div>
+
+      <!-- 複製摘要按鈕 -->
+      <div class="flex items-center gap-2 self-start sm:self-auto">
+        <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+          </svg>
+          <span id="copyBtnText">複製計算結果</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要內容區 -->
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+    <!-- 實戰情境一鍵帶入區塊 -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+          常用實戰情境（一鍵帶入）
+        </h2>
+        <span class="text-xs text-slate-500 hidden sm:inline">點擊快速切換常見對局參數</span>
+      </div>
+      <div class="flex flex-wrap gap-2" id="scenarioContainer">
+        <button type="button" data-n="60" data-k="4" data-d="7" class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-500/30 transition active:scale-95">
+          起手 7 張（放 4 張關鍵卡）
+        </button>
+        <button type="button" data-n="60" data-k="1" data-d="7" class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80 hover:bg-slate-700/80 transition active:scale-95">
+          起手 7 張（放 1 張單卡）
+        </button>
+        <button type="button" data-n="60" data-k="10" data-d="7" class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80 hover:bg-slate-700/80 transition active:scale-95">
+          基礎寶可夢 10 張防重抽
+        </button>
+        <button type="button" data-n="60" data-k="2" data-d="6" class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80 hover:bg-slate-700/80 transition active:scale-95">
+          6 張獎勵卡（2 張同名卡獎風險）
+        </button>
+        <button type="button" data-n="20" data-k="2" data-d="2" class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80 hover:bg-slate-700/80 transition active:scale-95">
+          殘局牌庫 20 張抽 2 張
+        </button>
+      </div>
+    </section>
+
+    <!-- 雙欄響應式主面板：左側參數控制 + 右側機率結果 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左側：輸入參數控制區 (5 columns on lg) -->
+      <section class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+            </svg>
+            牌庫與抽牌參數
+          </h2>
+          <span class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 font-mono" id="formulaTag">N=60, K=4, n=7</span>
+        </div>
+
+        <!-- 1. 牌庫總張數 (N) -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="deckSizeInput" class="text-sm font-semibold text-slate-200">
+              牌庫總張數 <span class="text-xs font-normal text-slate-400">(N)</span>
+            </label>
+            <span class="text-xs text-slate-400">範圍：1 – 100 張</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" data-target="deckSizeInput" data-delta="-1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="減少牌庫總張數">−</button>
+            <input id="deckSizeInput" type="number" min="1" max="100" value="60" class="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 text-center text-lg font-bold text-white outline-none transition" />
+            <button type="button" data-target="deckSizeInput" data-delta="1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="增加牌庫總張數">+</button>
+          </div>
+
+          <!-- 滑桿微調 -->
+          <input id="deckSizeSlider" type="range" min="1" max="100" value="60" class="w-full accent-indigo-500 cursor-pointer" />
+
+          <!-- 快速預設按鈕 -->
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" data-set-target="deckSizeInput" data-val="60" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">60張 (滿編)</button>
+            <button type="button" data-set-target="deckSizeInput" data-val="47" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">47張 (起手+獎後)</button>
+            <button type="button" data-set-target="deckSizeInput" data-val="40" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">40張</button>
+            <button type="button" data-set-target="deckSizeInput" data-val="30" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">30張</button>
+            <button type="button" data-set-target="deckSizeInput" data-val="20" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">20張</button>
+          </div>
+        </div>
+
+        <hr class="border-slate-800/80" />
+
+        <!-- 2. 目標卡剩餘張數 (K) -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="targetCardsInput" class="text-sm font-semibold text-emerald-300">
+              目標卡剩餘張數 <span class="text-xs font-normal text-slate-400">(K)</span>
+            </label>
+            <span class="text-xs text-slate-400">上限：<span id="maxTargetLabel">60</span> 張</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" data-target="targetCardsInput" data-delta="-1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="減少目標卡張數">−</button>
+            <input id="targetCardsInput" type="number" min="0" max="60" value="4" class="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 text-center text-lg font-bold text-emerald-300 outline-none transition" />
+            <button type="button" data-target="targetCardsInput" data-delta="1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="增加目標卡張數">+</button>
+          </div>
+
+          <input id="targetCardsSlider" type="range" min="0" max="60" value="4" class="w-full accent-emerald-500 cursor-pointer" />
+
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" data-set-target="targetCardsInput" data-val="1" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">1張</button>
+            <button type="button" data-set-target="targetCardsInput" data-val="2" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">2張</button>
+            <button type="button" data-set-target="targetCardsInput" data-val="3" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">3張</button>
+            <button type="button" data-set-target="targetCardsInput" data-val="4" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">4張</button>
+            <button type="button" data-set-target="targetCardsInput" data-val="8" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">8張</button>
+            <button type="button" data-set-target="targetCardsInput" data-val="10" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">10張</button>
+          </div>
+        </div>
+
+        <hr class="border-slate-800/80" />
+
+        <!-- 3. 預計抽牌張數 (n) -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="drawCountInput" class="text-sm font-semibold text-amber-300">
+              預計抽牌張數 <span class="text-xs font-normal text-slate-400">(n)</span>
+            </label>
+            <span class="text-xs text-slate-400">上限：<span id="maxDrawLabel">60</span> 張</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button type="button" data-target="drawCountInput" data-delta="-1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="減少抽牌張數">−</button>
+            <input id="drawCountInput" type="number" min="1" max="60" value="7" class="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 text-center text-lg font-bold text-amber-300 outline-none transition" />
+            <button type="button" data-target="drawCountInput" data-delta="1" class="stepper-btn w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-lg border border-slate-700 flex items-center justify-center transition active:scale-95" aria-label="增加抽牌張數">+</button>
+          </div>
+
+          <input id="drawCountSlider" type="range" min="1" max="60" value="7" class="w-full accent-amber-500 cursor-pointer" />
+
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" data-set-target="drawCountInput" data-val="1" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽1張 (每回合)</button>
+            <button type="button" data-set-target="drawCountInput" data-val="2" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽2張</button>
+            <button type="button" data-set-target="drawCountInput" data-val="3" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽3張</button>
+            <button type="button" data-set-target="drawCountInput" data-val="6" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽6張 (獎勵卡)</button>
+            <button type="button" data-set-target="drawCountInput" data-val="7" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽7張 (起手)</button>
+            <button type="button" data-set-target="drawCountInput" data-val="8" class="preset-pill px-2.5 py-1 rounded-lg text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition">抽8張 (起手+T1)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右側：即時計算結果與精確分布表 (7 columns on lg) -->
+      <section class="lg:col-span-7 space-y-6">
+
+        <!-- 核心機率指標卡片網格 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- 主指標：至少抽到 1 張的機率 P(X >= 1) -->
+          <div class="sm:col-span-2 bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-900 border border-indigo-500/40 rounded-2xl p-5 sm:p-6 shadow-xl relative overflow-hidden">
+            <div class="absolute -right-6 -top-6 w-32 h-32 rounded-full bg-indigo-500/10 blur-2xl pointer-events-none"></div>
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-semibold mb-2">
+                  <span>核心結果</span>
+                  <span>•</span>
+                  <span>P(X ≥ 1)</span>
+                </div>
+                <h3 class="text-sm sm:text-base font-medium text-slate-300">
+                  至少抽到 <span class="text-white font-bold">1 張</span> 目標卡的機率
+                </h3>
+                <div class="mt-1 flex items-baseline gap-3">
+                  <span id="probAtLeastOne" class="text-4xl sm:text-5xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-200 to-indigo-300">
+                    39.95%
+                  </span>
+                </div>
+              </div>
+
+              <!-- 平均嘗試次數 / 勝率換算 -->
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl px-4 py-3 sm:text-right shrink-0">
+                <div class="text-xs text-slate-400">平均需嘗試次數（期望值）</div>
+                <div id="expectedAttempts" class="text-xl sm:text-2xl font-bold text-white mt-0.5">
+                  2.50 <span class="text-xs font-normal text-slate-400">次</span>
+                </div>
+                <div id="oddsRatioText" class="text-xs text-indigo-300 mt-0.5">約每 5 次中 2 次</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 次要指標 1：一張都沒抽到的機率 P(X = 0) -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-rose-400 uppercase tracking-wider">一張都沒抽到 • P(X = 0)</span>
+              <span class="text-xs px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20">重抽 / 落空率</span>
+            </div>
+            <div id="probZero" class="text-2xl sm:text-3xl font-bold text-white mt-2">60.05%</div>
+            <p class="text-xs text-slate-400 mt-1">牌庫剩餘非目標卡：<span id="nonTargetCount" class="text-slate-200 font-medium">56</span> 張</p>
+          </div>
+
+          <!-- 次要指標 2：期望抽到張數 E[X] 與 全部抽到機率 P(X = K) -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-xs font-semibold text-amber-400 uppercase tracking-wider">平均期望抽到張數 • E[X]</span>
+                <div id="expectedCopies" class="text-2xl sm:text-3xl font-bold text-white mt-1.5">
+                  0.47 <span class="text-sm font-normal text-slate-400">張</span>
+                </div>
+              </div>
+              <div class="text-right border-l border-slate-800 pl-4">
+                <span class="text-xs text-slate-400 block">全數抽到 P(X=K)</span>
+                <span id="probAllCopies" class="text-base sm:text-lg font-bold text-emerald-300 mt-1 block">0.004%</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mt-2">牌庫目標卡濃度：<span id="deckDensity" class="text-slate-200 font-medium">6.67%</span></p>
+          </div>
+        </div>
+
+        <!-- 抽到張數精確分布明細表 -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-base font-bold text-white">抽到張數精確機率分布</h3>
+              <p class="text-xs text-slate-400 mt-0.5">列出本次抽牌剛好抽到 <span class="text-slate-200 font-medium">k 張</span> 與累積至少 <span class="text-slate-200 font-medium">≥ k 張</span> 的完整機率</p>
+            </div>
+            <span id="possibleRangeBadge" class="self-start sm:self-auto text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+              可能範圍：0 ~ 4 張
+            </span>
+          </div>
+
+          <!-- 表頭 -->
+          <div class="grid grid-cols-12 text-xs font-semibold text-slate-400 pb-2.5 border-b border-slate-800 px-2">
+            <div class="col-span-3 sm:col-span-2">抽到張數</div>
+            <div class="col-span-5 sm:col-span-6">機率視覺分布</div>
+            <div class="col-span-2 text-right">剛好 P(X=k)</div>
+            <div class="col-span-2 text-right">至少 P(X≥k)</div>
+          </div>
+
+          <!-- 動態生成的分布列表容器 -->
+          <div id="distributionList" class="divide-y divide-slate-800/60 mt-1 max-h-[380px] overflow-y-auto pr-1">
+            <!-- 由 JS 動態填入 -->
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- 複製成功提示 Toast -->
+  <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-2xl text-sm font-medium flex items-center gap-2">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+    <span>已將目前計算結果複製到剪貼簿！</span>
+  </div>
+
+  <script>
+    /**
+     * 牌組抽牌機率計算機核心邏輯
+     * 使用對數階乘 (Log-Factorial) 計算超幾何分布，避免大數組合溢位 (Overflow)
+     */
+    (function () {
+      // 預先快取 0 到 200 的 ln(n!) 以提升即時互動計算效能
+      const MAX_N = 200;
+      const logFact = new Float64Array(MAX_N + 1);
+      logFact[0] = 0;
+      for (let i = 1; i <= MAX_N; i++) {
+        logFact[i] = logFact[i - 1] + Math.log(i);
+      }
+
+      /**
+       * 計算組合數的自然對數 ln(C(n, k))
+       */
+      function logCombinations(n, k) {
+        if (k < 0 || k > n) return -Infinity;
+        if (k === 0 || k === n) return 0;
+        return logFact[n] - logFact[k] - logFact[n - k];
+      }
+
+      /**
+       * 超幾何分布機率質量函數 (PMF): P(X = k)
+       * @param {number} N - 牌庫總張數
+       * @param {number} K - 牌庫中目標卡張數
+       * @param {number} n - 抽牌張數
+       * @param {number} k - 剛好抽到的目標卡張數
+       * @returns {number} 機率值 (0 ~ 1)
+       */
+      function hypergeometricPMF(N, K, n, k) {
+        const minK = Math.max(0, n - (N - K));
+        const maxK = Math.min(K, n);
+        if (k < minK || k > maxK) return 0;
+
+        const logProb =
+          logCombinations(K, k) +
+          logCombinations(N - K, n - k) -
+          logCombinations(N, n);
+
+        const prob = Math.exp(logProb);
+        return Math.min(1, Math.max(0, prob));
+      }
+
+      /**
+       * 格式化百分比顯示
+       */
+      function formatPercent(prob) {
+        if (prob <= 0) return '0.00%';
+        if (prob >= 1) return '100.00%';
+        const pct = prob * 100;
+        if (pct < 0.01) return '< 0.01%';
+        if (pct > 99.99 && pct < 100) return '> 99.99%';
+        return pct.toFixed(2) + '%';
+      }
+
+      /**
+       * 產生白話機率比例參考（例如：約每 5 次中 2 次）
+       */
+      function getReadableOdds(prob) {
+        if (prob <= 0) return '不可能發生';
+        if (prob >= 1) return '必定發生（100%）';
+        const attempts = 1 / prob;
+        if (attempts < 1.05) return '幾乎每次都會抽到';
+        if (attempts <= 10) {
+          return `平均每 ${attempts.toFixed(1)} 次抽牌會中 1 次`;
+        }
+        return `約 ${Math.round(attempts)} 次抽牌才會有 1 次`;
+      }
+
+      // DOM 元素綁定
+      const deckSizeInput = document.getElementById('deckSizeInput');
+      const deckSizeSlider = document.getElementById('deckSizeSlider');
+      const targetCardsInput = document.getElementById('targetCardsInput');
+      const targetCardsSlider = document.getElementById('targetCardsSlider');
+      const drawCountInput = document.getElementById('drawCountInput');
+      const drawCountSlider = document.getElementById('drawCountSlider');
+
+      const maxTargetLabel = document.getElementById('maxTargetLabel');
+      const maxDrawLabel = document.getElementById('maxDrawLabel');
+      const formulaTag = document.getElementById('formulaTag');
+
+      const probAtLeastOneEl = document.getElementById('probAtLeastOne');
+      const expectedAttemptsEl = document.getElementById('expectedAttempts');
+      const oddsRatioTextEl = document.getElementById('oddsRatioText');
+      const probZeroEl = document.getElementById('probZero');
+      const nonTargetCountEl = document.getElementById('nonTargetCount');
+      const expectedCopiesEl = document.getElementById('expectedCopies');
+      const probAllCopiesEl = document.getElementById('probAllCopies');
+      const deckDensityEl = document.getElementById('deckDensity');
+      const possibleRangeBadge = document.getElementById('possibleRangeBadge');
+      const distributionList = document.getElementById('distributionList');
+
+      // 儲存最新計算狀態供複製功能使用
+      let latestSummaryText = '';
+
+      /**
+       * 同步與驗證參數邊界 (確保 1 <= N <= 100, 0 <= K <= N, 1 <= n <= N)
+       */
+      function sanitizeAndSync(source) {
+        let N = parseInt(deckSizeInput.value, 10);
+        if (isNaN(N)) N = 60;
+        N = Math.max(1, Math.min(100, N));
+
+        let K = parseInt(targetCardsInput.value, 10);
+        if (isNaN(K)) K = 0;
+        K = Math.max(0, Math.min(N, K));
+
+        let n = parseInt(drawCountInput.value, 10);
+        if (isNaN(n)) n = 1;
+        n = Math.max(1, Math.min(N, n));
+
+        // 更新輸入框與滑桿最大值與當前值
+        deckSizeInput.value = N;
+        deckSizeSlider.value = N;
+
+        targetCardsInput.max = N;
+        targetCardsSlider.max = N;
+        targetCardsInput.value = K;
+        targetCardsSlider.value = K;
+        maxTargetLabel.textContent = N;
+
+        drawCountInput.max = N;
+        drawCountSlider.max = N;
+        drawCountInput.value = n;
+        drawCountSlider.value = n;
+        maxDrawLabel.textContent = N;
+
+        formulaTag.textContent = `N=${N}, K=${K}, n=${n}`;
+
+        calculateAndRender(N, K, n);
+      }
+
+      /**
+       * 執行計算並更新畫面所有數值與長條圖
+       */
+      function calculateAndRender(N, K, n) {
+        const minK = Math.max(0, n - (N - K));
+        const maxK = Math.min(K, n);
+
+        // 計算所有可能 k 的精確機率
+        const pmfList = [];
+        let maxSingleProb = 0;
+
+        for (let k = 0; k <= maxK; k++) {
+          const p = hypergeometricPMF(N, K, n, k);
+          pmfList.push({ k, p });
+          if (p > maxSingleProb) maxSingleProb = p;
+        }
+
+        // P(X = 0) 與 P(X >= 1)
+        const probZero = pmfList[0] ? pmfList[0].p : 0;
+        const probAtLeastOne = Math.max(0, Math.min(1, 1 - probZero));
+
+        // 期望抽到張數 E[X] = n * (K / N)
+        const expectedCopies = (n * K) / N;
+
+        // 全部抽到機率 P(X = K)
+        const probAllCopies = n >= K ? hypergeometricPMF(N, K, n, K) : 0;
+
+        // 更新核心指標卡片
+        probAtLeastOneEl.textContent = formatPercent(probAtLeastOne);
+
+        if (probAtLeastOne > 0) {
+          const attempts = 1 / probAtLeastOne;
+          expectedAttemptsEl.innerHTML = `${attempts >= 100 ? attempts.toFixed(1) : attempts.toFixed(2)} <span class="text-xs font-normal text-slate-400">次</span>`;
+        } else {
+          expectedAttemptsEl.innerHTML = `∞ <span class="text-xs font-normal text-slate-400">次</span>`;
+        }
+        oddsRatioTextEl.textContent = getReadableOdds(probAtLeastOne);
+
+        probZeroEl.textContent = formatPercent(probZero);
+        nonTargetCountEl.textContent = N - K;
+
+        expectedCopiesEl.innerHTML = `${expectedCopies.toFixed(2)} <span class="text-sm font-normal text-slate-400">張</span>`;
+        probAllCopiesEl.textContent = K === 0 ? '—' : (n < K ? '0.00% (抽牌不足)' : formatPercent(probAllCopies));
+        deckDensityEl.textContent = ((K / N) * 100).toFixed(2) + '%';
+
+        possibleRangeBadge.textContent = `可能範圍：${minK} ~ ${maxK} 張`;
+
+        // 計算累積機率 P(X >= k) 並渲染明細列表
+        let cumulativeProb = 1.0;
+        const rowsHtml = [];
+
+        for (let i = 0; i < pmfList.length; i++) {
+          const { k, p } = pmfList[i];
+          const cumP = Math.max(0, Math.min(1, cumulativeProb));
+          cumulativeProb -= p;
+
+          // 視覺長條寬度比例（相對於最大單項機率或 100%，讓小機率也能清楚辨識）
+          const barWidthPct = p > 0 ? Math.max(2, (p / Math.max(maxSingleProb, 0.01)) * 100) : 0;
+
+          // 針對 0 張與 >=1 張給予不同視覺強調色
+          const isZero = k === 0;
+          const barColorClass = isZero
+            ? 'bg-rose-500/80'
+            : 'bg-gradient-to-r from-indigo-500 to-emerald-400';
+          const badgeClass = isZero
+            ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+
+          rowsHtml.push(`
+            <div class="grid grid-cols-12 items-center py-2.5 px-2 hover:bg-slate-800/40 rounded-lg transition text-xs sm:text-sm">
+              <div class="col-span-3 sm:col-span-2 flex items-center gap-1.5">
+                <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-md font-bold text-xs border ${badgeClass}">
+                  ${k} 張
+                </span>
+              </div>
+              <div class="col-span-5 sm:col-span-6 pr-3">
+                <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800/80">
+                  <div class="h-full rounded-full bar-transition ${barColorClass}" style="width: ${barWidthPct.toFixed(1)}%"></div>
+                </div>
+              </div>
+              <div class="col-span-2 text-right font-mono font-semibold text-slate-200">
+                ${formatPercent(p)}
+              </div>
+              <div class="col-span-2 text-right font-mono font-medium ${isZero ? 'text-slate-500' : 'text-indigo-300'}">
+                ${formatPercent(cumP)}
+              </div>
+            </div>
+          `);
+        }
+
+        distributionList.innerHTML = rowsHtml.join('');
+
+        // 更新複製摘要文字
+        latestSummaryText = [
+          `【牌組抽牌機率計算結果】`,
+          `條件：牌庫 ${N} 張、目標卡 ${K} 張、抽 ${n} 張`,
+          `• 至少抽到 1 張機率：${formatPercent(probAtLeastOne)}（平均需 ${probAtLeastOne > 0 ? (1 / probAtLeastOne).toFixed(2) : '∞'} 次）`,
+          `• 一張都沒抽到機率：${formatPercent(probZero)}`,
+          `• 平均期望抽到張數：${expectedCopies.toFixed(2)} 張`
+        ].join('\n');
+      }
+
+      // 綁定輸入框與滑桿同步事件
+      deckSizeInput.addEventListener('input', () => sanitizeAndSync('input'));
+      deckSizeSlider.addEventListener('input', () => {
+        deckSizeInput.value = deckSizeSlider.value;
+        sanitizeAndSync('slider');
+      });
+
+      targetCardsInput.addEventListener('input', () => sanitizeAndSync('input'));
+      targetCardsSlider.addEventListener('input', () => {
+        targetCardsInput.value = targetCardsSlider.value;
+        sanitizeAndSync('slider');
+      });
+
+      drawCountInput.addEventListener('input', () => sanitizeAndSync('input'));
+      drawCountSlider.addEventListener('input', () => {
+        drawCountInput.value = drawCountSlider.value;
+        sanitizeAndSync('slider');
+      });
+
+      // 綁定 +/- 步進按鈕
+      document.querySelectorAll('.stepper-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-target');
+          const delta = parseInt(btn.getAttribute('data-delta'), 10);
+          const inputEl = document.getElementById(targetId);
+          if (inputEl) {
+            inputEl.value = (parseInt(inputEl.value, 10) || 0) + delta;
+            sanitizeAndSync('stepper');
+          }
+        });
+      });
+
+      // 綁定快速數值預設按鈕
+      document.querySelectorAll('.preset-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-set-target');
+          const val = parseInt(btn.getAttribute('data-val'), 10);
+          const inputEl = document.getElementById(targetId);
+          if (inputEl) {
+            inputEl.value = val;
+            sanitizeAndSync('preset');
+          }
+        });
+      });
+
+      // 綁定實戰情境一鍵帶入按鈕
+      const scenarioBtns = document.querySelectorAll('.scenario-btn');
+      scenarioBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          // 切換按鈕高亮狀態
+          scenarioBtns.forEach((b) => {
+            b.className = 'scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/90 text-slate-300 border border-slate-700/80 hover:bg-slate-700/80 transition active:scale-95';
+          });
+          btn.className = 'scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-500/30 transition active:scale-95';
+
+          deckSizeInput.value = btn.getAttribute('data-n');
+          targetCardsInput.value = btn.getAttribute('data-k');
+          drawCountInput.value = btn.getAttribute('data-d');
+          sanitizeAndSync('scenario');
+        });
+      });
+
+      // 複製計算結果至剪貼簿 (相容 iFrame 環境)
+      const copySummaryBtn = document.getElementById('copySummaryBtn');
+      const toastNotification = document.getElementById('toastNotification');
+      let toastTimer = null;
+
+      copySummaryBtn.addEventListener('click', () => {
+        const tempTextarea = document.createElement('textarea');
+        tempTextarea.value = latestSummaryText;
+        tempTextarea.style.position = 'fixed';
+        tempTextarea.style.opacity = '0';
+        document.body.appendChild(tempTextarea);
+        tempTextarea.select();
+        try {
+          document.execCommand('copy');
+          toastNotification.classList.remove('translate-y-20', 'opacity-0');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => {
+            toastNotification.classList.add('translate-y-20', 'opacity-0');
+          }, 2500);
+        } catch (err) {
+          console.error('複製失敗', err);
+        } finally {
+          document.body.removeChild(tempTextarea);
+        }
+      });
+
+      // 初始載入執行一次計算
+      sanitizeAndSync('init');
+    })();
+  </script>
+</body>
+</html>
